@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gelbooru 标签分类提取
 // @namespace    danbooru-gallery-standalone
-// @version      1.0.0
+// @version      1.1.0
 // @description  在 Gelbooru 帖子页按画师 / 版权 / 角色 / 普通 / 元数据分组展示标签，支持点击复制，配色对齐本项目
 // @match        https://gelbooru.com/index.php*
 // @match        https://*.gelbooru.com/index.php*
@@ -15,6 +15,8 @@
     const PANEL_ID = "gbt-panel";
     const TOAST_ID = "gbt-toast";
     const STORAGE_KEY = "gbt.collapsed";
+    const POSITION_KEY = "gbt.position";
+    const VIEWPORT_MARGIN = 8;
 
     // 与本项目 core.js 的分类顺序一致
     const CATEGORY_ORDER = ["artist", "copyright", "character", "general", "meta"];
@@ -61,6 +63,9 @@
     gap: 8px;
     padding: 10px 12px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    cursor: move;
+    user-select: none;
+    touch-action: none;
 }
 #${PANEL_ID} .gbt-title { font-weight: 600; }
 #${PANEL_ID} .gbt-total { color: #9aa3b2; font-weight: 400; margin-left: 4px; }
@@ -131,7 +136,7 @@
 }
 #${TOAST_ID}.is-visible { opacity: 1; }
 @media (max-width: 860px) {
-    #${PANEL_ID} { top: auto; bottom: 12px; right: 12px; max-height: 55vh; }
+    #${PANEL_ID} { max-height: 55vh; }
 }
 `;
 
@@ -217,6 +222,71 @@
         button.textContent = text;
         if (title) button.title = title;
         return button;
+    }
+
+    function clampPosition(left, top, width, height) {
+        const maxLeft = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+        const maxTop = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+        return {
+            left: Math.min(Math.max(left, VIEWPORT_MARGIN), maxLeft),
+            top: Math.min(Math.max(top, VIEWPORT_MARGIN), maxTop),
+        };
+    }
+
+    function applyPosition(panel, left, top) {
+        const rect = panel.getBoundingClientRect();
+        const next = clampPosition(left, top, rect.width, rect.height);
+        panel.style.right = "auto";
+        panel.style.bottom = "auto";
+        panel.style.left = `${Math.round(next.left)}px`;
+        panel.style.top = `${Math.round(next.top)}px`;
+        return next;
+    }
+
+    function restorePosition(panel) {
+        let saved = null;
+        try {
+            saved = JSON.parse(localStorage.getItem(POSITION_KEY) || "null");
+        } catch (error) {
+            saved = null;
+        }
+        if (!saved || typeof saved.left !== "number" || typeof saved.top !== "number") return;
+        applyPosition(panel, saved.left, saved.top);
+    }
+
+    function attachDrag(panel) {
+        const head = panel.querySelector(".gbt-head");
+        if (!head) return;
+
+        head.addEventListener("pointerdown", (event) => {
+            if (event.button !== 0) return;
+            // 标题栏里的按钮、复选框不触发拖动
+            if (event.target.closest("button, input, label, a")) return;
+
+            const rect = panel.getBoundingClientRect();
+            const offsetX = event.clientX - rect.left;
+            const offsetY = event.clientY - rect.top;
+            let last = applyPosition(panel, rect.left, rect.top);
+
+            head.setPointerCapture(event.pointerId);
+            head.style.cursor = "grabbing";
+
+            const onMove = (moveEvent) => {
+                last = applyPosition(panel, moveEvent.clientX - offsetX, moveEvent.clientY - offsetY);
+            };
+            const onEnd = () => {
+                head.removeEventListener("pointermove", onMove);
+                head.removeEventListener("pointerup", onEnd);
+                head.removeEventListener("pointercancel", onEnd);
+                head.style.cursor = "";
+                localStorage.setItem(POSITION_KEY, JSON.stringify(last));
+            };
+
+            head.addEventListener("pointermove", onMove);
+            head.addEventListener("pointerup", onEnd);
+            head.addEventListener("pointercancel", onEnd);
+            event.preventDefault();
+        });
     }
 
     function buildSection(category, tags) {
@@ -349,7 +419,16 @@
         const style = document.createElement("style");
         style.textContent = STYLE_TEXT;
         document.head.appendChild(style);
-        document.body.appendChild(buildPanel(groups));
+
+        const panel = buildPanel(groups);
+        document.body.appendChild(panel);
+        restorePosition(panel);
+        attachDrag(panel);
+
+        window.addEventListener("resize", () => {
+            if (!panel.style.left) return;
+            applyPosition(panel, parseFloat(panel.style.left), parseFloat(panel.style.top));
+        });
     }
 
     init();

@@ -8,149 +8,6 @@ Standalone web version of the Danbooru Gallery workflow, extracted from a ComfyU
 
 ![Gallery Editor](docs/images/gallery-editor.png)
 
-## English
-
-### Overview
-
-This repository is a standalone, fully client-side port of the Danbooru-related workflow from the original ComfyUI plugin:
-
-- Original project: https://github.com/Aaalice233/ComfyUI-Danbooru-Gallery
-- Related workflow: https://github.com/Aaalice233/ShiQi_Workflow
-
-Earlier versions shipped a local FastAPI + SQLite backend. This version has no server at all: search, tag autocomplete, translations, prompt cleaning, favorites and the prompt library all run in the browser, so the whole app can be hosted on GitHub Pages (or opened as static files).
-
-### Features
-
-- Danbooru / Gelbooru image search with gallery-style browsing
-- Tag autocomplete with Chinese translation support
-- Prompt editing by tag category
-- Prompt cleaning and formatting tools (client-side port of the original pipeline)
-- Clipboard copy for final prompt output
-- Prompt library stored in the browser (`localStorage`) with JSON export / import
-- Optional Danbooru / Gelbooru account favorite sync
-- Local favorite fallback when no account is configured
-- Gelbooru score ranking with recent-range filtering
-- Optional CORS / image proxy settings for hosts that block cross-origin or hotlinked requests
-
-### Deploying to GitHub Pages
-
-The site files live at the repository root:
-
-```
-index.html
-styles.css
-js/
-assets/
-.nojekyll
-```
-
-Publishing goes straight from the branch — there is no build step and no CI workflow:
-
-1. Push the `github-pages` branch to GitHub.
-2. In the repository, open **Settings → Pages**.
-3. Set **Source** to **Deploy from a branch**, then choose branch **`github-pages`** and folder **`/ (root)`**.
-4. Save; the site is served at `https://<user>.github.io/<repo>/`.
-
-All asset paths are relative, so the site works both at a domain root and under a `/repo/` project path.
-
-### Running locally
-
-Serve the repository root with any static file server, for example:
-
-```bash
-python -m http.server 8000
-# then open http://127.0.0.1:8000
-```
-
-Opening `index.html` directly also works in most browsers, though a local server is recommended so `localStorage` and `fetch` behave consistently.
-
-### CORS and cross-origin notes
-
-- The browser calls the Danbooru/Gelbooru APIs directly. Danbooru generally allows these requests; Gelbooru's API may be blocked by the browser's CORS policy.
-- If a request is blocked, set a **CORS proxy** in the in-app settings (open the **设** button). A proxy that takes the target URL as `{url}` or as a URL-encoded suffix is supported, for example:
-  - `https://corsproxy.io/?url={url}`
-  - `https://api.allorigins.win/raw?url=`
-- Images are loaded straight from the upstream CDN. If a host blocks hotlinking, set an **image proxy** in settings, for example `https://wsrv.nl/?url={url}`.
-- API credentials are stored in the browser's `localStorage` only and are never sent anywhere except the upstream site you configured.
-- Public proxies (corsproxy.io, allorigins, ...) are frequently rate-limited or offline. For local use prefer the bundled [`cors_proxy.py`](#using-the-bundled-cors-proxy-cors_proxypy) described below.
-
-### Using the bundled CORS proxy (`cors_proxy.py`)
-
-When the browser cannot reach the upstream sites (DNS pollution, blocked network) or Gelbooru is stopped by CORS, run the bundled helper from the repository root:
-
-```bash
-python cors_proxy.py
-```
-
-The window has four inputs:
-
-| Input | Default | Description |
-| --- | --- | --- |
-| Use local proxy | on, port `7897` | Chains a local HTTP proxy (Clash / V2Ray, etc.) so requests bypass DNS pollution |
-| Forward port | `8787` | Port this CORS proxy listens on |
-| Site port | `8000` | Also serves the repository root as a static site |
-| Open browser on start | on | Opens `http://127.0.0.1:<site port>/` after starting |
-
-Click **启动**, copy the address shown in the status bar (`http://127.0.0.1:8787/?url={url}`), and paste it into both **CORS proxy** and **image proxy** in the app settings. Use **测试代理** to verify both.
-
-What it does:
-
-- Forwards `GET` only, and only to an allow-list of hosts (`danbooru.donmai.us`, `*.donmai.us`, `gelbooru.com`, `*.gelbooru.com`, `*.gelbooru.org`), so it never becomes an open proxy.
-- Adds `Access-Control-Allow-Origin: *` plus `Access-Control-Allow-Private-Network: true`, so it also works from the `https` GitHub Pages build.
-- Sends `Referer: https://gelbooru.com/` when forwarding Gelbooru images. Without it the CDN redirects thumbnails to `hotlink.php` and the gallery shows no images at all.
-- Probes ports before binding: on Windows `SO_REUSEADDR` lets a second process bind the same port and silently steal requests, so the helper refuses to start when the forward port is already taken.
-
-Keep the window open while browsing. The helper is for local use only — GitHub Pages does not need it.
-
-Note: do not put `127.0.0.1:7897` into the CORS proxy field. That is an HTTP `CONNECT` proxy, not a URL-forwarding proxy. Once a CORS proxy is configured, the frontend sends every upstream request through it directly instead of trying a direct connection first.
-
-### Gelbooru tag userscript
-
-`tools/gelbooru-tags.user.js` is a Tampermonkey / Violentmonkey userscript. On any Gelbooru post page (`page=post&s=view`) it adds a floating panel that groups the post's tags into 画师 / 版权 / 角色 / 普通 / 元数据 (artist / copyright / character / general / metadata), using the same category order and chip colors as the gallery.
-
-**One-click install:** [Install gelbooru-tags.user.js](https://raw.githubusercontent.com/BatJack/danbooru-gallery-to-tag/github-pages/tools/gelbooru-tags.user.js)
-
-Manual install: Tampermonkey dashboard → **添加新脚本** → paste the file contents → `Ctrl+S`.
-
-Features:
-
-- one checkbox per category; **复制勾选** copies only the checked categories
-- copied tags are joined with `, ` (English comma + space)
-- click a single chip to copy just that tag; each group also has its own copy button
-- collapse state is remembered in `localStorage`
-
-The install link points at the `github-pages` branch, so it only works after the file has been pushed there.
-
-### Limitations compared to the old local build
-
-- No server-side image upload / preview cache; the prompt library keeps text only.
-- The bundled SQLite tag database was removed. Tag autocomplete now queries the upstream sites, so it needs network access.
-- The prompt library and favorites live in the browser, per browser profile. Use the built-in export/import to move them between machines.
-- Prompt cleaning, Chinese translation data and the default library are bundled as static assets under `assets/`.
-
-### Project Layout
-
-- `index.html`, `styles.css`
-  Static frontend and styles.
-- `js/`
-  Frontend modules. `store.js` replaces the old backend (settings, library, `/api` router); `gallery-api.js` talks to Danbooru/Gelbooru; `translations.js` and `prompt-clean.js` are browser ports of the Python helpers.
-- `assets/`
-  Bundled Chinese tag translations and the default prompt library.
-- `docs/images/`
-  README screenshots.
-- `cors_proxy.py`, `tools/`
-  Local-only helpers: a GUI CORS/image proxy + static server, and the Gelbooru tag userscript. Not part of the deployed site.
-
-### Notes
-
-- This project is derived from the original MIT-licensed repository above.
-- No personal account settings are committed in this public repository.
-- Gelbooru API mode requires the numeric User ID and API Key from the site's API Access Credentials page.
-
-### License
-
-MIT. See [LICENSE](LICENSE).
-
 ## 简体中文
 
 ### 项目简介
@@ -227,12 +84,12 @@ python cors_proxy.py
 
 窗口中有四项：
 
-| 输入 | 默认值 | 说明 |
-| --- | --- | --- |
-| 使用本地代理 | 勾选，端口 `7897` | 串联本机 HTTP 代理（Clash / V2Ray 等），用于绕过 DNS 污染 |
-| 转发端口 | `8787` | CORS 代理监听的端口 |
-| 站点端口 | `8000` | 同时把仓库根目录作为静态站点托管 |
-| 启动后打开浏览器 | 勾选 | 启动后自动打开 `http://127.0.0.1:<站点端口>/` |
+| 输入             | 默认值              | 说明                                                      |
+| ---------------- | ------------------- | --------------------------------------------------------- |
+| 使用本地代理     | 勾选，端口 `7897` | 串联本机 HTTP 代理（Clash / V2Ray 等），用于绕过 DNS 污染 |
+| 转发端口         | `8787`            | CORS 代理监听的端口                                       |
+| 站点端口         | `8000`            | 同时把仓库根目录作为静态站点托管                          |
+| 启动后打开浏览器 | 勾选                | 启动后自动打开 `http://127.0.0.1:<站点端口>/`           |
 
 点击 **启动**，状态栏会显示 `http://127.0.0.1:8787/?url={url}`；点 **复制代理地址**，分别填到应用设置里的 **CORS 代理** 和 **图片代理**，再点 **测试代理** 验证。
 
@@ -289,6 +146,149 @@ python cors_proxy.py
 - 本仓库基于原项目 MIT 许可整理而来
 - 公开仓库不包含个人账号配置与私有运行数据
 - Gelbooru API 模式需要站点 API Access Credentials 页面上的数字 User ID 与 API Key
+
+## English
+
+### Overview
+
+This repository is a standalone, fully client-side port of the Danbooru-related workflow from the original ComfyUI plugin:
+
+- Original project: https://github.com/Aaalice233/ComfyUI-Danbooru-Gallery
+- Related workflow: https://github.com/Aaalice233/ShiQi_Workflow
+
+Earlier versions shipped a local FastAPI + SQLite backend. This version has no server at all: search, tag autocomplete, translations, prompt cleaning, favorites and the prompt library all run in the browser, so the whole app can be hosted on GitHub Pages (or opened as static files).
+
+### Features
+
+- Danbooru / Gelbooru image search with gallery-style browsing
+- Tag autocomplete with Chinese translation support
+- Prompt editing by tag category
+- Prompt cleaning and formatting tools (client-side port of the original pipeline)
+- Clipboard copy for final prompt output
+- Prompt library stored in the browser (`localStorage`) with JSON export / import
+- Optional Danbooru / Gelbooru account favorite sync
+- Local favorite fallback when no account is configured
+- Gelbooru score ranking with recent-range filtering
+- Optional CORS / image proxy settings for hosts that block cross-origin or hotlinked requests
+
+### Deploying to GitHub Pages
+
+The site files live at the repository root:
+
+```
+index.html
+styles.css
+js/
+assets/
+.nojekyll
+```
+
+Publishing goes straight from the branch — there is no build step and no CI workflow:
+
+1. Push the `github-pages` branch to GitHub.
+2. In the repository, open **Settings → Pages**.
+3. Set **Source** to **Deploy from a branch**, then choose branch **`github-pages`** and folder **`/ (root)`**.
+4. Save; the site is served at `https://<user>.github.io/<repo>/`.
+
+All asset paths are relative, so the site works both at a domain root and under a `/repo/` project path.
+
+### Running locally
+
+Serve the repository root with any static file server, for example:
+
+```bash
+python -m http.server 8000
+# then open http://127.0.0.1:8000
+```
+
+Opening `index.html` directly also works in most browsers, though a local server is recommended so `localStorage` and `fetch` behave consistently.
+
+### CORS and cross-origin notes
+
+- The browser calls the Danbooru/Gelbooru APIs directly. Danbooru generally allows these requests; Gelbooru's API may be blocked by the browser's CORS policy.
+- If a request is blocked, set a **CORS proxy** in the in-app settings (open the **设** button). A proxy that takes the target URL as `{url}` or as a URL-encoded suffix is supported, for example:
+  - `https://corsproxy.io/?url={url}`
+  - `https://api.allorigins.win/raw?url=`
+- Images are loaded straight from the upstream CDN. If a host blocks hotlinking, set an **image proxy** in settings, for example `https://wsrv.nl/?url={url}`.
+- API credentials are stored in the browser's `localStorage` only and are never sent anywhere except the upstream site you configured.
+- Public proxies (corsproxy.io, allorigins, ...) are frequently rate-limited or offline. For local use prefer the bundled [`cors_proxy.py`](#using-the-bundled-cors-proxy-cors_proxypy) described below.
+
+### Using the bundled CORS proxy (`cors_proxy.py`)
+
+When the browser cannot reach the upstream sites (DNS pollution, blocked network) or Gelbooru is stopped by CORS, run the bundled helper from the repository root:
+
+```bash
+python cors_proxy.py
+```
+
+The window has four inputs:
+
+| Input                 | Default           | Description                                                                      |
+| --------------------- | ----------------- | -------------------------------------------------------------------------------- |
+| Use local proxy       | on, port `7897` | Chains a local HTTP proxy (Clash / V2Ray, etc.) so requests bypass DNS pollution |
+| Forward port          | `8787`          | Port this CORS proxy listens on                                                  |
+| Site port             | `8000`          | Also serves the repository root as a static site                                 |
+| Open browser on start | on                | Opens `http://127.0.0.1:<site port>/` after starting                           |
+
+Click **启动**, copy the address shown in the status bar (`http://127.0.0.1:8787/?url={url}`), and paste it into both **CORS proxy** and **image proxy** in the app settings. Use **测试代理** to verify both.
+
+What it does:
+
+- Forwards `GET` only, and only to an allow-list of hosts (`danbooru.donmai.us`, `*.donmai.us`, `gelbooru.com`, `*.gelbooru.com`, `*.gelbooru.org`), so it never becomes an open proxy.
+- Adds `Access-Control-Allow-Origin: *` plus `Access-Control-Allow-Private-Network: true`, so it also works from the `https` GitHub Pages build.
+- Sends `Referer: https://gelbooru.com/` when forwarding Gelbooru images. Without it the CDN redirects thumbnails to `hotlink.php` and the gallery shows no images at all.
+- Probes ports before binding: on Windows `SO_REUSEADDR` lets a second process bind the same port and silently steal requests, so the helper refuses to start when the forward port is already taken.
+
+Keep the window open while browsing. The helper is for local use only — GitHub Pages does not need it.
+
+Note: do not put `127.0.0.1:7897` into the CORS proxy field. That is an HTTP `CONNECT` proxy, not a URL-forwarding proxy. Once a CORS proxy is configured, the frontend sends every upstream request through it directly instead of trying a direct connection first.
+
+### Gelbooru tag userscript
+
+`tools/gelbooru-tags.user.js` is a Tampermonkey / Violentmonkey userscript. On any Gelbooru post page (`page=post&s=view`) it adds a floating panel that groups the post's tags into 画师 / 版权 / 角色 / 普通 / 元数据 (artist / copyright / character / general / metadata), using the same category order and chip colors as the gallery.
+
+**One-click install:** [Install gelbooru-tags.user.js](https://raw.githubusercontent.com/BatJack/danbooru-gallery-to-tag/github-pages/tools/gelbooru-tags.user.js)
+
+Manual install: Tampermonkey dashboard → **添加新脚本** → paste the file contents → `Ctrl+S`.
+
+Features:
+
+- one checkbox per category; **复制勾选** copies only the checked categories
+- copied tags are joined with `, ` (English comma + space)
+- click a single chip to copy just that tag; each group also has its own copy button
+- collapse state is remembered in `localStorage`
+
+The install link points at the `github-pages` branch, so it only works after the file has been pushed there.
+
+### Limitations compared to the old local build
+
+- No server-side image upload / preview cache; the prompt library keeps text only.
+- The bundled SQLite tag database was removed. Tag autocomplete now queries the upstream sites, so it needs network access.
+- The prompt library and favorites live in the browser, per browser profile. Use the built-in export/import to move them between machines.
+- Prompt cleaning, Chinese translation data and the default library are bundled as static assets under `assets/`.
+
+### Project Layout
+
+- `index.html`, `styles.css`
+  Static frontend and styles.
+- `js/`
+  Frontend modules. `store.js` replaces the old backend (settings, library, `/api` router); `gallery-api.js` talks to Danbooru/Gelbooru; `translations.js` and `prompt-clean.js` are browser ports of the Python helpers.
+- `assets/`
+  Bundled Chinese tag translations and the default prompt library.
+- `docs/images/`
+  README screenshots.
+- `cors_proxy.py`, `tools/`
+  Local-only helpers: a GUI CORS/image proxy + static server, and the Gelbooru tag userscript. Not part of the deployed site.
+
+### Notes
+
+- This project is derived from the original MIT-licensed repository above.
+- No personal account settings are committed in this public repository.
+- Gelbooru API mode requires the numeric User ID and API Key from the site's API Access Credentials page.
+
+### License
+
+MIT. See [LICENSE](LICENSE).
 
 ### 许可证
 
